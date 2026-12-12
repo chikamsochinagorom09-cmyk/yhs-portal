@@ -239,7 +239,7 @@
     <input class="login-input" type="password" id="loginPass" placeholder="Enter your password" />
     <div class="login-error" id="loginError" style="display:none">Invalid Student ID or Password</div>
     <button class="login-btn" onclick="doLogin()">Login to Portal →</button>
-    <p style="margin-top:16px;font-size:12px;color:var(--text-faint)">Student: <b>YHS001</b> / <b>yhs2025</b><br>Teacher: <b>TCH001</b> / <b>teacher2025</b><br>Admin: <b>ADMIN</b> / <b>YHS@2025</b></p>
+    
   </div>
 </div>
 
@@ -293,6 +293,7 @@
           <span class="sidebar-icon">💬</span> Forum
         </div>
         <div class="sidebar-divider"></div>
+        <div class="sidebar-item" onclick="showPage('users')" id="nav-users" style="display:none"><span class="sidebar-icon">👑</span> Manage Users</div>
         <div class="sidebar-item" onclick="showPage('voting')" id="nav-voting">
           <span class="sidebar-icon">🗳️</span> E-Voting
         </div>
@@ -443,6 +444,24 @@
       </div>
 
       <!-- VOTING -->
+      <div class="page" id="page-users">
+        <div class="section-header"><div class="section-title">👑 Manage Users</div><div class="section-sub">Create logins — every person gets their own ID and password</div></div>
+        <div class="card">
+          <select id="uRole" class="forum-input"><option value="student">Students</option><option value="teacher">Teachers</option></select>
+          <input id="uClass" class="forum-input" placeholder="Class for students (e.g. SS2A) · Subject for teachers" />
+          <input id="uStart" type="number" class="forum-input" value="1" placeholder="Start numbering from" />
+          <textarea id="uNames" class="forum-input" rows="8" placeholder="One full name per line"></textarea>
+          <input id="uAdminPass" type="password" class="forum-input" placeholder="Your admin password" />
+          <button class="btn btn-primary" onclick="createUsers()">Create accounts →</button>
+        </div>
+        <div class="card" id="uResult" style="display:none;overflow-x:auto">
+          <div class="card-title">New logins</div>
+          <div class="card-sub">⚠️ Save this list now. Passwords are scrambled in the database and cannot be shown again.</div>
+          <table class="timetable" id="uTable"></table>
+          <div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" onclick="downloadCsv()">⬇ Download CSV</button><button class="btn btn-outline" onclick="window.print()">🖨 Print</button></div>
+        </div>
+      </div>
+
       <div class="page" id="page-voting">
         <div class="section-header"><div class="section-title">🗳️ E-Voting</div><div class="section-sub">Cast your vote for school prefects</div></div>
         <div class="card" style="text-align:center;padding:40px">
@@ -461,11 +480,6 @@
 
 <script>
 // ========== DATA ==========
-const STUDENTS = [
-  { id: "YHS001", name: "Chikamso Chinagorom", class: "SS2A", password: "yhs2025" },
-  { id: "YHS002", name: "Adaeze Okafor", class: "SS1A", password: "yhs2025" },
-  { id: "YHS003", name: "Emeka Nwosu", class: "JSS3A", password: "yhs2025" },
-];
 
 const ANNOUNCEMENTS = [
   { title: "End of Term Examination", badge: "urgent", badgeLabel: "URGENT", date: "April 10, 2025", body: "End of term examinations will commence on April 28th, 2025. All students are advised to begin preparation immediately. Timetables will be shared next week." },
@@ -611,25 +625,43 @@ const API_KEY = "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";
 const SYSTEM_PROMPT = `You are the official AI Assistant for Yeshua High School, Nigeria. Your name is "YHS Assistant". You help secondary school students (JSS1-SS3) with: homework, academic questions, Bible verses, Christian devotions, motivational messages, study tips, and school-related questions. Be warm, encouraging, and faith-based. School motto: "Jesus Our Perfect Example". Always end with a short encouraging note or Bible verse when appropriate.`;
 
 // ========== LOGIN ==========
-function doLogin() {
-  const id = document.getElementById('loginId').value.trim().toUpperCase();
-  const pass = document.getElementById('loginPass').value;
-  const student = STUDENTS.find(s => s.id === id && s.password === pass);
-  const teacher = TEACHERS.find(t => t.id === id && t.password === pass);
-  const found = student || teacher;
+const SUPA_URL = "https://neuqtxqgobqayljgrtgv.supabase.co";
+const SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ldXF0eHFnb2JxYXlsamdydGd2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE1ODU0MzQsImV4cCI6MjA4NzE2MTQzNH0.jMRG0kk_UMhrRQOjD4-H8L-IZ4gbk1Bdm5kaWvNyEf4";
 
-  if (found) {
-    currentStudent = found;
-    isAdmin = found.id === 'ADMIN';
-    isTeacher = !!teacher && !isAdmin;
-    document.getElementById('loginPage').style.display = 'none';
-    document.getElementById('mainApp').style.display = 'block';
-    document.getElementById('studentName').textContent = found.name + (isAdmin ? ' 👑 Admin' : isTeacher ? ' 📝 Teacher' : '');
-    renderAll();
-  } else {
-    document.getElementById('loginError').style.display = 'block';
-  }
+async function rpc(fn, args) {
+  const r = await fetch(SUPA_URL + "/rest/v1/rpc/" + fn, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY },
+    body: JSON.stringify(args)
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.message || "Request failed");
+  return d;
 }
+
+function enterPortal(u) {
+  currentStudent = u;
+  isAdmin = u.role === 'admin';
+  isTeacher = u.role === 'teacher';
+  localStorage.setItem('yhs_session', JSON.stringify(u));
+  document.getElementById('loginPage').style.display = 'none';
+  document.getElementById('mainApp').style.display = 'block';
+  document.getElementById('studentName').textContent = u.name + (isAdmin ? ' 👑 Admin' : isTeacher ? ' 📝 Teacher' : '');
+  document.getElementById('nav-users').style.display = isAdmin ? 'flex' : 'none';
+  renderAll();
+}
+
+async function doLogin() {
+  const id = document.getElementById('loginId').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  const err = document.getElementById('loginError');
+  try {
+    const rows = await rpc('portal_login', { p_id: id, p_pass: pass });
+    if (rows.length) { err.style.display = 'none'; enterPortal(rows[0]); }
+    else { err.textContent = 'Invalid Student ID or Password'; err.style.display = 'block'; }
+  } catch (e) { err.textContent = 'Could not connect. Check your internet.'; err.style.display = 'block'; }
+}
+
 document.getElementById('loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
 function doLogout() {
@@ -644,25 +676,51 @@ function doLogout() {
 }
 
 // Restore session on page load
-window.addEventListener('load', function() {
-  const saved = localStorage.getItem('yhs_session');
-  if (saved) {
-    try {
-      const session = JSON.parse(saved);
-      const student = STUDENTS.find(s => s.id === session.id);
-      const teacher = TEACHERS.find(t => t.id === session.id);
-      if (student || teacher) {
-        currentStudent = student || teacher;
-        isTeacher = !!teacher && teacher.id !== 'ADMIN';
-        isAdmin = session.id === 'ADMIN';
-        document.getElementById('loginPage').style.display = 'none';
-        document.getElementById('mainApp').style.display = 'block';
-        document.getElementById('studentName').textContent = currentStudent.name + (isAdmin ? ' (Admin)' : isTeacher ? ' (Teacher)' : '');
-        renderAll();
-      }
-    } catch(e) { localStorage.removeItem('yhs_session'); }
-  }
+// Restore saved session on page load
+window.addEventListener('load', () => {
+  try {
+    const u = JSON.parse(localStorage.getItem('yhs_session') || 'null');
+    if (u && u.id && u.role) enterPortal(u);
+  } catch (e) { localStorage.removeItem('yhs_session'); }
 });
+
+// ===== ADMIN: CREATE USERS =====
+let lastCreated = [];
+function randPass() {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const a = new Uint32Array(8); crypto.getRandomValues(a);
+  return Array.from(a, x => chars[x % chars.length]).join('');
+}
+async function createUsers() {
+  const role = document.getElementById('uRole').value;
+  const extra = document.getElementById('uClass').value.trim();
+  const start = parseInt(document.getElementById('uStart').value) || 1;
+  const adminPass = document.getElementById('uAdminPass').value;
+  const names = document.getElementById('uNames').value.split('\n').map(n => n.trim()).filter(Boolean);
+  if (!names.length || !adminPass) { showToast('Enter the names and your admin password'); return; }
+  const prefix = role === 'teacher' ? 'TCH' : 'YHS';
+  const users = names.map((n, i) => ({
+    id: prefix + String(start + i).padStart(3, '0'), name: n, role,
+    class_name: role === 'student' ? extra : null, subject: role === 'teacher' ? extra : null,
+    password: randPass()
+  }));
+  try {
+    await rpc('portal_admin_create', { p_admin_id: currentStudent.id, p_admin_pass: adminPass, p_users: users });
+    lastCreated = users;
+    document.getElementById('uTable').innerHTML = '<tr><th>ID</th><th>Name</th><th>Password</th></tr>' +
+      users.map(u => `<tr><td>${u.id}</td><td>${u.name}</td><td style="font-family:'DM Mono',monospace">${u.password}</td></tr>`).join('');
+    document.getElementById('uResult').style.display = 'block';
+    document.getElementById('uAdminPass').value = '';
+    showToast(users.length + ' accounts created ✅');
+  } catch (e) { showToast('Failed: ' + e.message); }
+}
+function downloadCsv() {
+  const rows = [['ID', 'Name', 'Role', 'Class/Subject', 'Password'], ...lastCreated.map(u => [u.id, u.name, u.role, u.class_name || u.subject || '', u.password])];
+  const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'yhs-logins.csv'; a.click();
+}
 
 // ========== NAVIGATION ==========
 function showPage(name) {
@@ -906,12 +964,6 @@ let uploadedNotes = JSON.parse(localStorage.getItem('yhs_notes') || '{}');
 let isTeacher = false;
 let isAdmin = false;
 
-const TEACHERS = [
-  { id: "TCH001", name: "Mr. Adeyemi", subject: "Mathematics", password: "teacher2025" },
-  { id: "TCH002", name: "Mrs. Okafor", subject: "English Language", password: "teacher2025" },
-  { id: "TCH003", name: "Mr. Nwosu", subject: "Chemistry", password: "teacher2025" },
-  { id: "ADMIN", name: "Administrator", subject: "All", password: "YHS@2025" },
-];
 
 function openUploadModal(subject) {
   document.getElementById('uploadModal').style.display = 'flex';
